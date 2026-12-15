@@ -1,0 +1,26 @@
+{
+  "id": "./",
+  "name": "Recovery Calle",
+  "short_name": "Recovery Calle",
+  "description": "TRAIN HARD. RECOVER SMART. STAY HARD.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#06111e",
+  "theme_color": "#071321",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
