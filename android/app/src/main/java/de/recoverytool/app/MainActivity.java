@@ -221,10 +221,42 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void timer(long end){
             runOnUiThread(() -> countdown(end,true));
         }
+        private volatile int pendingApk;
+        private int nativeVersion() throws Exception {
+            return getPackageManager().getPackageInfo(getPackageName(),0).versionCode;
+        }
+        private int availableApk() throws Exception {
+            HttpURLConnection conn=(HttpURLConnection)new URL("https://api.github.com/repos/ottop301-design/Recovery-tool-/releases/latest").openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(7000);
+            conn.setRequestProperty("Cache-Control","no-cache");
+            try {
+                if(conn.getResponseCode()==404)return 0;
+                if(conn.getResponseCode()!=200)throw new Exception("Release check");
+                JSONObject obj=new JSONObject(new String(read(conn.getInputStream(),262144),StandardCharsets.UTF_8));
+                String tag=obj.getString("tag_name");
+                if(!tag.matches("stable-[0-9]{1,9}"))return 0;
+                return Integer.parseInt(tag.substring(7));
+            } finally {conn.disconnect();}
+        }
+        @JavascriptInterface public int androidBuild(){
+            try{return nativeVersion();}catch(Exception e){return 0;}
+        }
         @JavascriptInterface public void check() {
             worker.execute(() -> {
                 try {
                     pendingVersion = 0;
+                    pendingApk = 0;
+                    boolean partial=false;
+                    try{
+                        int build=availableApk();
+                        if(build>nativeVersion()){
+                            pendingApk=build;
+                            status("Android-Update verfügbar. Zur Installation die APK im Browser herunterladen und öffnen.",true);
+                            return;
+                        }
+                    }catch(Exception e){partial=true;}
                     JSONObject v = new JSONObject(new String(get("version.json", 16384), StandardCharsets.UTF_8));
                     int next = v.getInt("version");
                     String h = v.getString("sha256");
@@ -232,11 +264,22 @@ public class MainActivity extends Activity {
                     if (next > version(currentHtml())) {
                         pendingHash = h; pendingVersion = next;
                         status("Ein Funktionsupdate ist verfügbar.", true);
-                    } else status("Du verwendest die aktuell veröffentlichte Version.", false);
+                    } else if(partial)status("Funktionen aktuell. Android-Prüfung bitte später wiederholen.",false);else status("Du verwendest die aktuell veröffentlichte Version.", false);
                 } catch (Exception e) { status("Update-Prüfung nicht möglich. Bitte Internetverbindung prüfen.", false); }
             });
         }
         @JavascriptInterface public void apply() {
+            int build=pendingApk;
+            if(build>0){
+                runOnUiThread(()->{
+                    if(!hasWindowFocus()||!HOME.equals(web.getUrl()))return;
+                    try{
+                        Uri uri=Uri.parse("https://github.com/ottop301-design/Recovery-tool-/releases/download/stable-"+build+"/Recovery-Tool.apk");
+                        startActivity(new Intent(Intent.ACTION_VIEW,uri));
+                    }catch(Exception e){status("Bitte einen Browser installieren.",true);}
+                });
+                return;
+            }
             worker.execute(() -> {
                 try {
                     int next = pendingVersion;

@@ -3,10 +3,11 @@ android {
     namespace 'de.recoverytool.app'
     compileSdk 35
     defaultConfig {
-        applicationId 'de.recoverytool.app.music'
+        applicationId 'de.recoverytool.app.stable'
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName '2.6.0'
+        versionCode (System.getenv('RT_CODE') ?: '202').toInteger()
+        versionName '2.6.1'
     }
 }
+
