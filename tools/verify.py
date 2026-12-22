@@ -49,3 +49,25 @@ adb('shell','wm','dismiss-keyguard')
 adb('shell','am','start','-W','-n',pkg+'/de.recoverytool.app.MainActivity','-a','de.recoverytool.app.stable.REST')
 find('Zum Training')
 print('LARGE_TIMER_OK')
+adb('shell','input','keyevent','KEYCODE_BACK')
+time.sleep(1)
+adb('shell','input','tap',*find('Spotify verbinden'))
+time.sleep(1)
+adb('shell','input','tap',*find('Client ID'))
+time.sleep(1)
+adb('shell','input','text','a'*32)
+time.sleep(1)
+if 'mInputShown=true' in adb('shell','dumpsys','input_method'):
+ adb('shell','input','keyevent','KEYCODE_BACK')
+time.sleep(1)
+def submit():
+ for node in screen().iter():
+  if node.get('text','').lower()=='verbinden' or node.get('content-desc','').lower()=='verbinden':
+   x,y,a,b=map(int,re.findall('[0-9]+',node.get('bounds')))
+   adb('shell','input','tap',(x+a)//2,(y+b)//2)
+   return
+ raise AssertionError('No Spotify submit')
+submit()
+time.sleep(2)
+find('Spotify-App nicht gefunden')
+print('SPOTIFY_FEEDBACK_OK')

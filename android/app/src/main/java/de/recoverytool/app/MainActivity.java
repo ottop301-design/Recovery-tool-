@@ -171,45 +171,79 @@ public class MainActivity extends Activity {
     private SpotifyAppRemote remote;
     private volatile String musicState="{}";
     private boolean connecting;
+    private int attempt;
+    private boolean foreground;
+    private void stateMessage(String msg){
+        musicState="{\"status\":"+JSONObject.quote(msg)+"}";
+    }
     private void disconnectMusic(){
-        if(remote!=null)SpotifyAppRemote.disconnect(remote);
-        remote=null;musicState="{}";
+        ++attempt;connecting=false;
+        SpotifyAppRemote old=remote;remote=null;
+        if(old!=null)SpotifyAppRemote.disconnect(old);
+    }
+    private void failMusic(int token,Throwable cause){
+        if(token!=attempt)return;
+        disconnectMusic();
+        String kind=cause==null?"Timeout":cause.getClass().getSimpleName();
+        String msg;
+        switch(kind){
+            case "UserNotAuthorizedException":msg="Freigabe fehlt. Prüfe dein Spotify-Konto und bestätige den Zugriff in Spotify.";break;
+            case "NotLoggedInException":msg="Melde dich zuerst in der Spotify-App an.";break;
+            case "CouldNotFindSpotifyApp":msg="Installiere oder aktualisiere die Spotify-App.";break;
+            case "Timeout":msg="Keine Antwort. Öffne Spotify, starte Musik und versuche es erneut.";break;
+            case "AuthenticationFailedException":msg="Prüfe Client ID, Android-Paket, SHA-1 und Redirect URI im Dashboard.";break;
+            default:msg="Verbindung unterbrochen. Starte Spotify und versuche es erneut.";
+        }
+        stateMessage(msg+" ("+kind+")");
     }
     private void connectMusic(boolean ask){
         String id=getPreferences(0).getString("spotifyId","");
-        if(connecting||id.isEmpty()||remote!=null&&remote.isConnected())return;
-        connecting=true;musicState="{\"status\":\"Verbindung läuft …\"}";
-        ConnectionParams params=new ConnectionParams.Builder(id)
-            .setRedirectUri("recoverytool://spotify/callback").showAuthView(ask).build();
+        if(id.isEmpty()||!foreground||connecting||remote!=null&&remote.isConnected())return;
+        if(!SpotifyAppRemote.isSpotifyInstalled(this)){
+            stateMessage("Spotify-App nicht gefunden. Bitte Spotify auf diesem Gerät installieren und anmelden.");return;
+        }
+        int token=++attempt;
+        connecting=true;stateMessage("Verbindung läuft … Bitte die Freigabe in Spotify bestätigen.");
+        web.postDelayed(()->{if(token==attempt&&connecting)failMusic(token,null);},45000);
         try{
-        SpotifyAppRemote.connect(this,params,new Connector.ConnectionListener(){
-            @Override public void onConnected(SpotifyAppRemote r){
-                connecting=false;
-                if(isDestroyed()||!id.equals(getPreferences(0).getString("spotifyId",""))){SpotifyAppRemote.disconnect(r);return;}
-                remote=r;
-                r.getPlayerApi().subscribeToPlayerState().setEventCallback(p->{
-                    if(remote!=r)return;
-                    String title=p.track==null?"Spotify":p.track.name;
-                    String artist=p.track==null||p.track.artist==null?"":p.track.artist.name;
-                    musicState="{\"title\":"+JSONObject.quote(title)+",\"artist\":"+JSONObject.quote(artist)+",\"paused\":"+p.isPaused+"}";
-                }).setErrorCallback(e->{if(remote==r)failedMusic();});
-            }
-            @Override public void onFailure(Throwable e){failedMusic();}
-        });}catch(RuntimeException e){failedMusic();}
+            ConnectionParams params=new ConnectionParams.Builder(id)
+                .setRedirectUri("recoverytool://spotify/callback").showAuthView(ask).build();
+            SpotifyAppRemote.connect(this,params,new Connector.ConnectionListener(){
+                @Override public void onConnected(SpotifyAppRemote r){
+                    runOnUiThread(()->{
+                        if(token!=attempt||isDestroyed()){if(r!=remote)SpotifyAppRemote.disconnect(r);return;}
+                        if(!foreground){SpotifyAppRemote.disconnect(r);disconnectMusic();stateMessage("Freigabe erhalten. Kehre zur App zurück.");return;}
+                        remote=r;connecting=false;
+                        stateMessage("Spotify verbunden. Warte auf Titel …");
+                        try{
+                            r.getPlayerApi().subscribeToPlayerState().setEventCallback(p->runOnUiThread(()->{
+                                if(remote!=r||token!=attempt)return;
+                                String title=p.track==null?"Spotify":p.track.name;
+                                String artist=p.track==null||p.track.artist==null?"":p.track.artist.name;
+                                musicState="{\"title\":"+JSONObject.quote(title)+",\"artist\":"+JSONObject.quote(artist)+",\"paused\":"+p.isPaused+"}";
+                            })).setErrorCallback(e->runOnUiThread(()->failMusic(token,e)));
+                            web.postDelayed(()->{if(token==attempt&&remote==r&&!musicState.contains("\"title\":"))failMusic(token,null);},15000);
+                        }catch(RuntimeException e){failMusic(token,e);}
+                    });
+                }
+                @Override public void onFailure(Throwable e){runOnUiThread(()->failMusic(token,e));}
+            });
+        }catch(RuntimeException e){failMusic(token,e);}
     }
-    private void failedMusic(){
-        connecting=false;disconnectMusic();musicState="{\"status\":\"Spotify nicht verbunden. Medientasten bleiben verfügbar.\"}";
+    @Override protected void onStart(){super.onStart();foreground=true;connectMusic(false);}
+    @Override protected void onStop(){
+        foreground=false;
+        if(!connecting&&remote!=null){disconnectMusic();stateMessage("Spotify pausiert die Verbindung.");}
+        super.onStop();
     }
-    @Override protected void onStart(){super.onStart();connectMusic(false);}
-    @Override protected void onStop(){disconnectMusic();super.onStop();}
     private class Player {
         @JavascriptInterface public String status(){return musicState;}
         @JavascriptInterface public String client(){return getPreferences(0).getString("spotifyId","");}
         @JavascriptInterface public void configure(String id){
             runOnUiThread(()->{
-                if(!hasWindowFocus()||!HOME.equals(web.getUrl())||id==null||!id.matches("([0-9A-Fa-f]{32})?"))return;
+                if(!foreground||!HOME.equals(web.getUrl())||id==null||!id.matches("([0-9A-Fa-f]{32})?"))return;
                 disconnectMusic();getPreferences(0).edit().putString("spotifyId",id).apply();
-                if(!id.isEmpty())connectMusic(true);
+                if(!id.isEmpty())connectMusic(true);else musicState="{}";
             });
         }
         @JavascriptInterface public void press(int key){
