@@ -1,11 +1,11 @@
 name: Recovery Tool APK
 on:
   push:
-    branches: [main]
+    branches: [test26]
     paths: ['android/**', 'index.html', 'version.json', 'icon-512.png', '.github/workflows/build-apk.yml']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -14,7 +14,7 @@ jobs:
       - run: python3 smoke.py
   build:
     needs: test
-    if: github.event_name == 'workflow_dispatch'
+    if: success()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,8 +43,3 @@ jobs:
           name: Recovery-Tool-APK
           path: Recovery-Tool.apk
           if-no-files-found: error
-      - name: APK veröffentlichen
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "test-${GITHUB_SHA:0:7}" Recovery-Tool.apk --target "$GITHUB_SHA" --prerelease --title "Recovery Tool – Android Testversion" --notes "2.2.1 – Separate Installation mit lautlosem Timer. Funktionsupdates in der App, native APK separat."
