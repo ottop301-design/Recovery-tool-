@@ -88,7 +88,7 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        web.addJavascriptInterface(new MusicBridge(),"Music26");
+
         web.addJavascriptInterface(new UpdateBridge(), "NativeUpdate");
         setContentView(web);
         web.loadUrl(HOME);
@@ -156,70 +156,40 @@ public class MainActivity extends Activity {
         channel.enableVibration(false);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         manager.createNotificationChannel(channel);
+        if(!manager.areNotificationsEnabled() || manager.getNotificationChannel("rest").getImportance()==NotificationManager.IMPORTANCE_NONE){
+            Toast.makeText(this,"Bitte Satzpausen in den Benachrichtigungseinstellungen erlauben.",Toast.LENGTH_LONG).show();
+            return;
+        }
         Bundle extras = new Bundle();
         extras.putBoolean("android.requestPromotedOngoing", true);
         PendingIntent open = PendingIntent.getActivity(this,81,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this,"rest").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("Satzpause").setContentIntent(open).setOngoing(true)
-            .setCategory("stopwatch").setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentText("Satzpause läuft").setColor(0xff29dfcf).setCategory("stopwatch").setVisibility(Notification.VISIBILITY_PUBLIC)
             .setWhen(end).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
             .setOnlyAlertOnce(true).setTimeoutAfter(remaining).addExtras(extras).build();
         manager.notify(81,n);
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
-        if(code==81) countdown(until,false);
-    }
-    public static class MusicAccess extends android.service.notification.NotificationListenerService {}
-    private final class MusicBridge {
-        private android.content.ComponentName listener() {
-            return new android.content.ComponentName(MainActivity.this, MusicAccess.class);
-        }
-        private android.media.session.MediaController spotify(){
-            android.media.session.MediaSessionManager m=getSystemService(android.media.session.MediaSessionManager.class);
-            for(android.media.session.MediaController c:m.getActiveSessions(listener()))
-                if("com.spotify.music".equals(c.getPackageName()))return c;
-            return null;
-        }
-        @JavascriptInterface public String status(){
-            try {
-                android.media.session.MediaController c=spotify();
-                if(c==null)return "idle";
-                android.media.MediaMetadata m=c.getMetadata();
-                android.media.session.PlaybackState p=c.getPlaybackState();
-                JSONObject o=new JSONObject();
-                if(m!=null){
-                    o.put("title",m.getString(android.media.MediaMetadata.METADATA_KEY_TITLE));
-                    o.put("artist",m.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST));
-                }
-                o.put("playing",p!=null&&p.getState()==android.media.session.PlaybackState.STATE_PLAYING);
-                o.put("actions",p==null?0:p.getActions());
-                return o.toString();
-            } catch(SecurityException e){return "access";} catch(Exception e){return "error";}
-        }
-        @JavascriptInterface public void press(String action){
-            runOnUiThread(()->{
-                try{
-                    if(!hasWindowFocus()||!HOME.equals(web.getUrl()))return;
-                    if("access".equals(action)){
-                        startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));return;
-                    }
-                    android.media.session.MediaController c=spotify();
-                    if(c==null)return;
-                    android.media.session.MediaController.TransportControls t=c.getTransportControls();
-                    switch(action){
-                        case "play":t.play();break;
-                        case "pause":t.pause();break;
-                        case "next":t.skipToNext();break;
-                        case "prev":t.skipToPrevious();break;
-                    }
-                }catch(Exception e){Toast.makeText(MainActivity.this,"Spotify nicht erreichbar",Toast.LENGTH_SHORT).show();}
-            });
+        if(code==81){
+            if(results.length>0&&results[0]==0)countdown(until,false);
+            else Toast.makeText(this,"Ohne Benachrichtigungen bleibt der Timer in der App.",Toast.LENGTH_LONG).show();
         }
     }
     private class UpdateBridge {
         @JavascriptInterface public void timer(long end){
             runOnUiThread(() -> countdown(end,true));
+        }
+        @JavascriptInterface public void restSettings(){
+            runOnUiThread(()->{
+                if(!hasWindowFocus()||!HOME.equals(web.getUrl()))return;
+                try{
+                    Intent i=new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());
+                    startActivity(i);
+                }catch(Exception e){Toast.makeText(MainActivity.this,"Öffne die App-Info in Android.",Toast.LENGTH_LONG).show();}
+            });
         }
         private volatile int pendingApk;
         private int nativeVersion() throws Exception {
@@ -335,7 +305,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         worker.shutdownNow();
-        web.removeJavascriptInterface("Music26");web.removeJavascriptInterface("NativeUpdate");
+        web.removeJavascriptInterface("NativeUpdate");
         web.destroy();
         super.onDestroy();
     }

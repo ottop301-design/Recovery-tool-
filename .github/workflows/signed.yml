@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ['android-version.txt', '.github/workflows/signed.yml', 'tools/verify.py']
 env:
-  RT_BUILD: '202'
+  RT_BUILD: '204'
 permissions:
   contents: read
 jobs:
@@ -69,7 +69,11 @@ jobs:
           "$sdk/apksigner" sign --key "$dir/key.pk8" --cert "$dir/cert.der" before.apk
           "$sdk/apksigner" verify before.apk
           "$sdk/apksigner" sign --key "$dir/key.pk8" --cert "$dir/cert.der" --out Recovery-Tool.apk current.apk
-          "$sdk/apksigner" verify --print-certs Recovery-Tool.apk
+          "$sdk/apksigner" verify --print-certs Recovery-Tool.apk > cert.txt
+          grep -Fq 'certificate SHA-256 digest: 0995d02e0c3edc7c96862fceb591837af709df86357b3ec663654dcdd6f432e6' cert.txt
+          "$sdk/aapt" dump xmltree Recovery-Tool.apk AndroidManifest.xml > manifest.txt
+          if grep -Ei 'NotificationListenerService|BIND_NOTIFICATION_LISTENER_SERVICE|MusicAccess' manifest.txt; then exit 1; fi
+          grep -Fq 'android.permission.POST_NOTIFICATIONS' manifest.txt
       - uses: actions/upload-artifact@v4
         with:
           name: Recovery-Tool-signed
@@ -108,4 +112,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "stable-$RT_BUILD" Recovery-Tool.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Recovery Tool · Android $RT_BUILD" --notes "Signierte Android-Version mit Timer und Spotify. Bei der ersten Einrichtung die bisherige Sicherung importieren."
+          gh release create "stable-$RT_BUILD" Recovery-Tool.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Recovery Tool · Android $RT_BUILD" --notes "Signierte Android-Version mit lautlosem Satzpausentimer ohne Zugriff auf fremde Benachrichtigungen. Bei der ersten Einrichtung die bisherige Sicherung importieren."
