@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Recovery Calle",
-  "short_name": "Recovery Calle",
+  "name": "Recovery Tool",
+  "short_name": "Recovery Tool",
   "description": "TRAIN HARD. RECOVER SMART. STAY HARD.",
   "start_url": "./",
   "scope": "./",

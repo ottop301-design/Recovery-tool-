@@ -1,19 +1,17 @@
-const CACHE_NAME='recovery-calle-pwa-v1';
-const APP_FILES=['./','./index.html','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png'];
-self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(APP_FILES))));
-self.addEventListener('activate',event=>event.waitUntil((async()=>{
- const keys=await caches.keys();await Promise.all(keys.filter(k=>k!==CACHE_NAME).map(k=>caches.delete(k)));
- await self.clients.claim();
+const CACHE='recovery-tool-v2-1';
+const PREFIX='recovery-tool-v2-';
+const FILES=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+self.addEventListener('install', e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES))));
+self.addEventListener('activate', e=>e.waitUntil((async()=>{
+  for(const key of await caches.keys())if(key.startsWith(PREFIX)&&key!==CACHE)await caches.delete(key);
+  await self.clients.claim();
 })()));
-self.addEventListener('message',event=>{if(event.data&&event.data.type==='SKIP_WAITING')self.skipWaiting();});
-self.addEventListener('fetch',event=>{
- if(event.request.method!=='GET')return;
- event.respondWith((async()=>{
-  const cached=await caches.match(event.request);
-  try{
-   const response=await fetch(event.request);
-   if(response&&response.ok){const cache=await caches.open(CACHE_NAME);cache.put(event.request,response.clone());}
-   return response;
-  }catch(error){return cached||Response.error();}
- })());
+self.addEventListener('message',e=>{if(e.data?.type==='SKIP_WAITING')self.skipWaiting()});
+self.addEventListener('fetch',e=>{
+  if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;
+  e.respondWith((async()=>{
+    const cache=await caches.open(CACHE);
+    if(e.request.mode==='navigate')return (await cache.match('./index.html'))||fetch(e.request);
+    return (await cache.match(e.request))||fetch(e.request);
+  })());
 });
