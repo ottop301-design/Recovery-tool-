@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new UpdateBridge(), "NativeUpdate");
         setContentView(web);
         web.addJavascriptInterface(new Player(),"Player27");
-        web.loadUrl(HOME);showRest(getIntent());
+        web.loadUrl(HOME);showRest(getIntent());login.receive(getIntent());
     }
     private static byte[] read(InputStream input, int limit) throws Exception {
         try (InputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -167,7 +167,182 @@ public class MainActivity extends Activity {
         d.setOnDismissListener(x->display.stop());
         d.show();display.start();
     }
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);showRest(i);}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);showRest(i);login.receive(i);}
+    // OAuth is handled only in native code. WebView receives playback information only.
+    private final BrowserLogin login=new BrowserLogin();
+    private class BrowserLogin {
+        final String redirect="recoverytool://spotify/callback";
+        final String accounts="https://accounts.spotify.com";
+        final ExecutorService io=Executors.newSingleThreadExecutor();
+        final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+        android.content.SharedPreferences prefs(){return getSharedPreferences("music209",MODE_PRIVATE);}
+        int epoch;
+        boolean busy;
+        String access="";
+        long expires;
+        final Runnable next=this::poll;
+        boolean active(){return busy||prefs().contains("grant")||prefs().contains("state");}
+        String encode(byte[] bytes){
+            return android.util.Base64.encodeToString(bytes,11);
+        }
+        String random(){
+            byte[] data=new byte[48];new java.security.SecureRandom().nextBytes(data);return encode(data);
+        }
+        void reset(){
+            epoch++;busy=false;access="";expires=0;handler.removeCallbacks(next);
+            prefs().edit().clear().apply();
+        }
+        void open(String id){
+            reset();
+            try{
+                String verifier=random(),state=random();
+                String challenge=encode(java.security.MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
+                prefs().edit().putString("state",state).putString("verifier",verifier)
+                    .putLong("until",System.currentTimeMillis()+600000).putString("id",id).apply();
+                Uri url=Uri.parse(accounts+"/authorize").buildUpon()
+                    .appendQueryParameter("client_id",id).appendQueryParameter("response_type","code")
+                    .appendQueryParameter("redirect_uri",redirect).appendQueryParameter("state",state)
+                    .appendQueryParameter("scope","user-read-currently-playing")
+                    .appendQueryParameter("code_challenge_method","S256").appendQueryParameter("code_challenge",challenge)
+                    .appendQueryParameter("show_dialog","true").build();
+                stateMessage("Im Browser bei Spotify anmelden und zustimmen. Bei Abbruch erneut auf Verbinden tippen.");
+                startActivity(new Intent(Intent.ACTION_VIEW,url).addCategory(Intent.CATEGORY_BROWSABLE));
+            }catch(Exception e){reset();stateMessage("Browser konnte nicht geöffnet werden. Prüfe deinen Standardbrowser.");}
+        }
+        void receive(Intent i){
+            Uri uri=i==null?null:i.getData();
+            if(uri==null||!Intent.ACTION_VIEW.equals(i.getAction())||!uri.isHierarchical()
+                ||!redirect.equals(uri.buildUpon().clearQuery().fragment(null).build().toString()))return;
+            setIntent(new Intent(MainActivity.this,MainActivity.class));
+            String state=prefs().getString("state",null);
+            if(state==null||!state.equals(uri.getQueryParameter("state")))return;
+            String code=uri.getQueryParameter("code"),verifier=prefs().getString("verifier","");
+            boolean expired=System.currentTimeMillis()>prefs().getLong("until",0);
+            prefs().edit().remove("state").remove("verifier").remove("until").apply();
+            if(expired||code==null||code.isEmpty()||uri.getQueryParameter("error")!=null){
+                stateMessage(expired?"Anmeldung abgelaufen. Bitte erneut verbinden.":"Anmeldung abgebrochen. Bitte erneut verbinden.");
+                return;
+            }
+            stateMessage("Spotify prüft die Anmeldung …");
+            authorize(code,verifier);
+        }
+        String protect(String value,boolean encrypt) throws Exception {
+            String alias="recovery.spotify.v1";
+            java.security.KeyStore store=java.security.KeyStore.getInstance("AndroidKeyStore");
+            store.load(null);
+            if(encrypt&&!store.containsAlias(alias)){
+                javax.crypto.KeyGenerator gen=javax.crypto.KeyGenerator.getInstance("AES","AndroidKeyStore");
+                gen.init(new android.security.keystore.KeyGenParameterSpec.Builder(alias,
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT|android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());
+                gen.generateKey();
+            }
+            javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            java.security.Key key=store.getKey(alias,null);
+            if(encrypt){
+                c.init(javax.crypto.Cipher.ENCRYPT_MODE,key);
+                return encode(c.getIV())+"."+encode(c.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+            }
+            int dot=value.indexOf('.');
+            c.init(javax.crypto.Cipher.DECRYPT_MODE,key,new javax.crypto.spec.GCMParameterSpec(128,
+                android.util.Base64.decode(value.substring(0,dot),11)));
+            return new String(c.doFinal(android.util.Base64.decode(value.substring(dot+1),11)),StandardCharsets.UTF_8);
+        }
+        void schedule(int delay){
+            handler.removeCallbacks(next);
+            if(foreground&&!isDestroyed())handler.postDelayed(next,delay);
+        }
+        void pause(){handler.removeCallbacks(next);}
+        void authorize(String code,String verifier){
+            int task=epoch;busy=true;
+            String id=prefs().getString("id",""),grant=prefs().getString("grant","");
+            io.execute(()->{
+                HttpURLConnection c=null;
+                try{
+                    String params="client_id="+Uri.encode(id)+(code==null
+                        ?"&grant_type=refresh_token&refresh_token="+Uri.encode(protect(grant,false))
+                        :"&grant_type=authorization_code&redirect_uri="+Uri.encode(redirect)+"&code="+Uri.encode(code)+"&code_verifier="+Uri.encode(verifier));
+                    c=request(accounts+"/api/token");
+                    c.setRequestMethod("POST");c.setDoOutput(true);
+                    c.setRequestProperty("Content-Type","application/x-www-form-urlencoded");
+                    try(OutputStream out=c.getOutputStream()){out.write(params.getBytes(StandardCharsets.UTF_8));}
+                    int status=c.getResponseCode();
+                    if(status!=200){
+                        handler.post(()->{
+                            if(epoch!=task)return;
+                            busy=false;
+                            if(status==400||status==401)reset();
+                            stateMessage("Spotify-Anmeldung fehlgeschlagen (HTTP "+status+"). Bitte erneut verbinden.");
+                        });return;
+                    }
+                    JSONObject body=json(c);
+                    String token=body.getString("access_token");
+                    String saved=body.has("refresh_token")?protect(body.getString("refresh_token"),true):grant;
+                    handler.post(()->{
+                        if(epoch!=task)return;
+                        busy=false;access=token;
+                        expires=System.currentTimeMillis()+Math.max(30,body.optInt("expires_in",3600)-60)*1000L;
+                        if(!saved.isEmpty())prefs().edit().putString("grant",saved).apply();
+                        stateMessage("Spotify verbunden. Starte einen Titel.");
+                        schedule(0);
+                    });
+                }catch(Exception e){
+                    handler.post(()->{if(epoch==task){busy=false;stateMessage("Anmeldung fehlgeschlagen. Internet prüfen und erneut verbinden.");}});
+                }finally{if(c!=null)c.disconnect();}
+            });
+        }
+        HttpURLConnection request(String url)throws Exception{
+            HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
+            c.setConnectTimeout(7000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+            return c;
+        }
+        JSONObject json(HttpURLConnection c)throws Exception{
+            return new JSONObject(new String(read(c.getInputStream(),262144),StandardCharsets.UTF_8));
+        }
+        void poll(){
+            if(!foreground||busy||isDestroyed())return;
+            if(prefs().contains("state")){
+                stateMessage("Anmeldung offen. Im Browser bestätigen oder erneut auf Verbinden tippen.");return;
+            }
+            if(System.currentTimeMillis()>=expires){
+                if(prefs().contains("grant"))authorize(null,null);
+                return;
+            }
+            busy=true;
+            int task=epoch;String token=access;
+            io.execute(()->{
+                HttpURLConnection c=null;
+                try{
+                    c=request("https://api.spotify.com/v1/me/player/currently-playing");
+                    c.setRequestProperty("Authorization","Bearer "+token);
+                    int status=c.getResponseCode();
+                    JSONObject result=new JSONObject().put("status","Spotify verbunden. Starte einen Titel.");
+                    if(status==200){
+                        JSONObject data=json(c),item=data.optJSONObject("item");
+                        if(item!=null){
+                            org.json.JSONArray artists=item.optJSONArray("artists");
+                            JSONObject artist=artists==null?null:artists.optJSONObject(0);
+                            result.put("title",item.optString("name","Spotify")).put("artist",artist==null?"":artist.optString("name"))
+                                .put("paused",!data.optBoolean("is_playing"));
+                        }
+                    }
+                    int retry=Math.max(30,c.getHeaderFieldInt("Retry-After",30));
+                    handler.post(()->{
+                        if(task!=epoch)return;
+                        busy=false;
+                        if(status==401){expires=0;stateMessage("Sitzung abgelaufen. Bitte neu verbinden.");return;}
+                        if(status==403){stateMessage("Spotify verweigert den Titelzugriff (403). Konto und Benutzerfreigabe prüfen.");return;}
+                        if(status==429){stateMessage("Spotify bittet um eine Pause.");schedule(Math.min(retry,86400)*1000);return;}
+                        if(status==200||status==204)musicState=result.toString();
+                        else stateMessage("Spotify meldet HTTP "+status+". Neuer Versuch folgt.");
+                        schedule(status>=400?30000:6000);
+                    });
+                }catch(Exception e){
+                    handler.post(()->{if(task==epoch){busy=false;stateMessage("Spotify nicht erreichbar. Neuer Versuch folgt.");schedule(20000);}});
+                }finally{if(c!=null)c.disconnect();}
+            });
+        }
+    }
     private SpotifyAppRemote remote;
     private volatile String musicState="{}";
     private boolean connecting;
@@ -204,7 +379,7 @@ public class MainActivity extends Activity {
         }
         int token=++attempt;
         connecting=true;stateMessage("Verbindung läuft … Bitte die Freigabe in Spotify bestätigen.");
-        web.postDelayed(()->{if(token==attempt&&connecting)failMusic(token,null);},45000);
+        web.postDelayed(()->{if(token==attempt&&connecting)failMusic(token,null);},15000);
         try{
             ConnectionParams params=new ConnectionParams.Builder(id)
                 .setRedirectUri("recoverytool://spotify/callback").showAuthView(ask).build();
@@ -230,20 +405,25 @@ public class MainActivity extends Activity {
             });
         }catch(RuntimeException e){failMusic(token,e);}
     }
-    @Override protected void onStart(){super.onStart();foreground=true;connectMusic(false);}
+    @Override protected void onStart(){super.onStart();foreground=true;if(login.active())login.poll();else connectMusic(false);}
     @Override protected void onStop(){
-        foreground=false;
+        foreground=false;login.pause();
         if(!connecting&&remote!=null){disconnectMusic();stateMessage("Spotify pausiert die Verbindung.");}
         super.onStop();
     }
     private class Player {
         @JavascriptInterface public String status(){return musicState;}
         @JavascriptInterface public String client(){return getPreferences(0).getString("spotifyId","");}
-        @JavascriptInterface public void configure(String id){
+        @JavascriptInterface public void configure(String id){configureMode(id,true);}
+        @JavascriptInterface public void nativeLogin(String id){configureMode(id,false);}
+        private void configureMode(String id,boolean browser){
             runOnUiThread(()->{
                 if(!foreground||!HOME.equals(web.getUrl())||id==null||!id.matches("([0-9A-Fa-f]{32})?"))return;
                 disconnectMusic();getPreferences(0).edit().putString("spotifyId",id).apply();
-                if(!id.isEmpty())connectMusic(true);else musicState="{}";
+                login.reset();
+                if(id.isEmpty())musicState="{}";
+                else if(browser)login.open(id);
+                else connectMusic(true);
             });
         }
         @JavascriptInterface public void press(int key){
@@ -429,7 +609,7 @@ public class MainActivity extends Activity {
         });
     }
     @Override protected void onDestroy() {
-        worker.shutdownNow();
+        login.epoch++;login.pause();login.io.shutdownNow();worker.shutdownNow();
         web.removeJavascriptInterface("Player27");if(largeRest!=null)largeRest.dismiss();web.removeJavascriptInterface("NativeUpdate");
         web.destroy();
         super.onDestroy();

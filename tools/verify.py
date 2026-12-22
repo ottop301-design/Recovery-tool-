@@ -67,7 +67,11 @@ def submit():
    adb('shell','input','tap',(x+a)//2,(y+b)//2)
    return
  raise AssertionError('No Spotify submit')
-submit()
+adb('shell','input','tap',*find('Alternativ über Spotify-App'))
 time.sleep(2)
 find('Spotify-App nicht gefunden')
 print('SPOTIFY_FEEDBACK_OK')
+
+resolved=adb('shell','cmd','package','resolve-activity','--brief','-a','android.intent.action.VIEW','-d','recoverytool://spotify/callback',pkg)
+assert 'MainActivity' in resolved, resolved
+print('SPOTIFY_CALLBACK_OK')
