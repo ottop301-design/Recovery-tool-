@@ -310,7 +310,7 @@ const groups25=[
 const names25=groups25.map(g=>g[0]),lib25=groups25.flatMap((g,i)=>g[2].split('|').map(n=>[n,i])).sort((a,b)=>b[0].length-a[0].length)
 const modes25=['Gesamt kg','Pro Seite','Je Hantel (Paar)','Körpergewicht','Zusatzgewicht','Unterstützung','Maschine']
 function gid25(x){if(Number.isInteger(x.main)&&groups25[x.main])return x.main
-let n=x.name.toLowerCase();return lib25.find(a=>n.includes(a[0].toLowerCase()))?.[1]??['schrägbank','latzug','rudern','rückenstrecker','shrug','seitheben','frontheben','reverse fly','crunch','bizeps','trizeps','unterarm','seitstütz','kniebeug','waden','beinbeug','glute','addukt','abdukt','hüftbeug','tibialis'].findIndex(a=>n.includes(a))}
+let n=(x.name||'').toLowerCase();return lib25.find(a=>n.includes(a[0].toLowerCase()))?.[1]??['schrägbank','latzug','rudern','rückenstrecker','shrug','seitheben','frontheben','reverse fly','crunch','bizeps','trizeps','unterarm','seitstütz','kniebeug','waden','beinbeug','glute','addukt','abdukt','hüftbeug','tibialis'].findIndex(a=>n.includes(a))}
 function aids25(x){return Array.isArray(x.aids)?x.aids.filter(i=>Number.isInteger(i)&&groups25[i]):/beinstrecker|überzüge|frontheben/i.test(x.name)?[]:groups25[gid25(x)]?.slice(3)||[]}
 const mode25=x=>Number.isInteger(x.mode)&&modes25[x.mode]?x.mode:0
 function setup25(el,x){
