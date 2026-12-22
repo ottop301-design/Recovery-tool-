@@ -1,7 +1,7 @@
 import subprocess,pathlib,tempfile,hashlib,json
 s=pathlib.Path('index.html').read_text()
 assert hashlib.sha256(s.encode()).hexdigest()==json.load(open('version.json'))['sha256']
-test="""<script>
+test=r"""<script>
 try{
 function verify(v,msg){if(!v)throw Error(msg)}
 document.querySelector('#catalogList input').click();$('onboardForm').requestSubmit();
@@ -12,10 +12,11 @@ form.querySelectorAll('[name=day]')[0].click();form.querySelectorAll('[name=day]
 form.querySelector('.clock').click();let wheels=$('pickerTime').querySelectorAll('.wheel');wheels[0].children[1].click();wheels[1].children[3].click();$('pickerTime').querySelector('.primary').click();form.elements.auto.click();form.requestSubmit();
 let p=state.plans[0];verify(p.days.length===2&&p.work[0].rest===75,'wheel');
 p.days.push(weekday(today()));go('today');verify(document.querySelector('.routine').textContent.includes('Dips'),'today');document.querySelector('.focus .primary').click();let inputs=$('live').querySelectorAll('input');inputs[0].value=60;inputs[1].value=8;inputs[2].click();verify(state.live.end>Date.now(),'timer');go('today');verify(!$('resume').hidden,'resume');go('live');finishGym();$('dlgForm').elements.rpe.value=7;$('dlgForm').requestSubmit();verify(state.logs.length===1&&!state.live,'save');go('training');openSport(p.sportId);go('calendar');go('sleep');go('recovery');go('settings');
-let x=JSON.parse(localStorage.getItem(STORAGE));verify(validBackup(x)&&validExtras(x),'backup');document.body.textContent='APP_TEST_OK'
+let x=JSON.parse(localStorage.getItem(STORAGE));verify(validBackup(x)&&validExtras(x),'backup');go('training');openSport(p.sportId);$('importGym').click();$('notesText').value="🟢 TAG 1 – OBERKÖRPER (Brust Fokus)\nSchrägbankdrücken LH\n→ 2x 6–8\n→ 20 kg pro Seite\n⏱️ 2:30\nDips\n→ 2x 6–8\n→ Körpergewicht\nButterfly Maschine\n→ 2x 6–8\n→ 55–60 kg\nSeitheben Maschine 2x 6–8 55 kg\nRudern Kabel 2×6–8\nLatzug breit (Kontrolle) 2× 6–8\nBizeps Kabelturm L3 2x 6–8\nTrizeps Seilzug 2x 6–8\nTag 2 – Beine\nKniebeugen 3x10 62,5 kg\n";$('dlgForm').requestSubmit();verify($('sectionChoice').options.length===2&&$('notesReview').querySelectorAll('li').length===8,'preview');verify(state.plans.length===1,'no overwrite');$('dlgForm').requestSubmit();
+setTimeout(()=>{let f=$('dlgForm');f.querySelector('[name=day]').click();f.requestSubmit();let w=state.plans[1].work;verify(w.length===8&&w[0].rest===150&&w[0].kg===''&&w[0].rep==='6-8'&&w[3].kg==='55','import');document.body.textContent='APP_TEST_OK'},100)
 }catch(e){document.body.textContent='FAIL '+e.stack}
 </script>"""
 with tempfile.TemporaryDirectory() as d:
  p=pathlib.Path(d)/'check.html';p.write_text(s.replace('</body>',test+'</body>'))
- out=subprocess.check_output(['google-chrome','--headless','--disable-gpu','--no-sandbox','--dump-dom',p.as_uri()],timeout=35).decode()
+ out=subprocess.check_output(['google-chrome','--headless','--disable-gpu','--no-sandbox','--virtual-time-budget=500','--dump-dom',p.as_uri()],timeout=35).decode()
  print(out[-350:]);assert '<body>APP_TEST_OK' in out
