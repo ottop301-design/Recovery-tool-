@@ -21,4 +21,4 @@ function goGymTest(){let det=$('plan-'+flex.id);det.open=true;det.querySelectorA
 with tempfile.TemporaryDirectory() as d:
  p=pathlib.Path(d)/'check.html';p.write_text(s.replace('</body>',test+'</body>'))
  out=subprocess.check_output(['google-chrome','--headless','--disable-gpu','--no-sandbox','--virtual-time-budget=500','--dump-dom',p.as_uri()],timeout=35).decode()
- print(out[-350:]);assert '<body>APP_TEST_OK' in out
+ print(out[-350:]);assert '>APP_TEST_OK</body>' in out
