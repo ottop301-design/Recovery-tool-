@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android-version.txt', '.github/workflows/signed.yml', 'tools/verify.py']
+    paths: ['android-version.txt', '.github/workflows/signed.yml', 'tools/verify.py', 'smoke.py']
 env:
   RT_BUILD: '212'
 permissions:
