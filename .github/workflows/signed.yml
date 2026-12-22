@@ -1,0 +1,64 @@
+name: Recovery Tool signed APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 smoke.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build unsigned release
+        run: |
+          set -eu
+          mkdir -p android/app/src/main/assets android/app/src/main/res/drawable-nodpi
+          cp index.html version.json android/app/src/main/assets/
+          cp icon-512.png android/app/src/main/res/drawable-nodpi/app_icon.png
+          cd android
+          gradle --no-daemon assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+  sign:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+      - name: Sign and verify
+        env:
+          RT_SIGNING_KEY: ${{ secrets.RT_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$RT_SIGNING_KEY" || { echo "Missing signing key"; exit 1; }
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          /usr/bin/python3 -I tools/signing.py "$dir"
+          unset RT_SIGNING_KEY
+          sdk=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$sdk/apksigner" sign --key "$dir/key.pk8" --cert "$dir/cert.der" --out Recovery-Tool.apk app-release-unsigned.apk
+          "$sdk/apksigner" verify --print-certs Recovery-Tool.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Recovery-Tool-signed
+          path: Recovery-Tool.apk
+          if-no-files-found: error
