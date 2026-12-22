@@ -14,7 +14,7 @@ jobs:
       - run: python3 smoke.py
   build:
     needs: test
-    if: success()
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
