@@ -1,6 +1,7 @@
 package de.recoverytool.app;
 
 import android.app.*;
+import com.spotify.android.appremote.api.*;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -91,7 +92,8 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new UpdateBridge(), "NativeUpdate");
         setContentView(web);
-        web.loadUrl(HOME);
+        web.addJavascriptInterface(new Player(),"Player27");
+        web.loadUrl(HOME);showRest(getIntent());
     }
     private static byte[] read(InputStream input, int limit) throws Exception {
         try (InputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -141,9 +143,98 @@ public class MainActivity extends Activity {
                     "window.nativeUpdateStatus && window.nativeUpdateStatus(" + JSONObject.quote(msg) + "," + ready + ")", null);
         });
     }
+    private static final String REST_ACTION="de.recoverytool.app.stable.REST";
+    private AlertDialog largeRest;
+    private void showRest(Intent intent){
+        if(!REST_ACTION.equals(intent.getAction()))return;
+        intent.setAction(null);
+        long end=getPreferences(0).getLong("restEnd",0);
+        if(end<=System.currentTimeMillis()||end>System.currentTimeMillis()+3600000)return;
+        if(largeRest!=null)largeRest.dismiss();
+        android.widget.Chronometer display=new android.widget.Chronometer(this);
+        display.setGravity(android.view.Gravity.CENTER);
+        display.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);
+        display.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,getResources().getDisplayMetrics().widthPixels*.19f);
+        display.setTextColor(0xff70f5db);
+        display.setBackgroundColor(0xff071721);
+        display.setPadding(0,55,0,55);
+        display.setCountDown(true);
+        display.setBase(android.os.SystemClock.elapsedRealtime()+end-System.currentTimeMillis());
+        AlertDialog d=new AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert)
+         .setTitle("Satzpause").setView(display).setPositiveButton("Zum Training",null).create();
+        largeRest=d;
+        display.setOnChronometerTickListener(c->{if(System.currentTimeMillis()>=end)d.dismiss();});
+        d.setOnDismissListener(x->display.stop());
+        d.show();display.start();
+    }
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);showRest(i);}
+    private SpotifyAppRemote remote;
+    private volatile String musicState="{}";
+    private boolean connecting;
+    private void disconnectMusic(){
+        if(remote!=null)SpotifyAppRemote.disconnect(remote);
+        remote=null;musicState="{}";
+    }
+    private void connectMusic(boolean ask){
+        String id=getPreferences(0).getString("spotifyId","");
+        if(connecting||id.isEmpty()||remote!=null&&remote.isConnected())return;
+        connecting=true;musicState="{\"status\":\"Verbindung läuft …\"}";
+        ConnectionParams params=new ConnectionParams.Builder(id)
+            .setRedirectUri("recoverytool://spotify/callback").showAuthView(ask).build();
+        try{
+        SpotifyAppRemote.connect(this,params,new Connector.ConnectionListener(){
+            @Override public void onConnected(SpotifyAppRemote r){
+                connecting=false;
+                if(isDestroyed()||!id.equals(getPreferences(0).getString("spotifyId",""))){SpotifyAppRemote.disconnect(r);return;}
+                remote=r;
+                r.getPlayerApi().subscribeToPlayerState().setEventCallback(p->{
+                    if(remote!=r)return;
+                    String title=p.track==null?"Spotify":p.track.name;
+                    String artist=p.track==null||p.track.artist==null?"":p.track.artist.name;
+                    musicState="{\"title\":"+JSONObject.quote(title)+",\"artist\":"+JSONObject.quote(artist)+",\"paused\":"+p.isPaused+"}";
+                }).setErrorCallback(e->{if(remote==r)failedMusic();});
+            }
+            @Override public void onFailure(Throwable e){failedMusic();}
+        });}catch(RuntimeException e){failedMusic();}
+    }
+    private void failedMusic(){
+        connecting=false;disconnectMusic();musicState="{\"status\":\"Spotify nicht verbunden. Medientasten bleiben verfügbar.\"}";
+    }
+    @Override protected void onStart(){super.onStart();connectMusic(false);}
+    @Override protected void onStop(){disconnectMusic();super.onStop();}
+    private class Player {
+        @JavascriptInterface public String status(){return musicState;}
+        @JavascriptInterface public String client(){return getPreferences(0).getString("spotifyId","");}
+        @JavascriptInterface public void configure(String id){
+            runOnUiThread(()->{
+                if(!hasWindowFocus()||!HOME.equals(web.getUrl())||id==null||!id.matches("([0-9A-Fa-f]{32})?"))return;
+                disconnectMusic();getPreferences(0).edit().putString("spotifyId",id).apply();
+                if(!id.isEmpty())connectMusic(true);
+            });
+        }
+        @JavascriptInterface public void press(int key){
+            runOnUiThread(()->{
+                if(!hasWindowFocus()||!HOME.equals(web.getUrl())||key<0||key>2)return;
+                try{
+                    if(remote!=null&&remote.isConnected()){
+                        if(key==0)remote.getPlayerApi().skipPrevious();
+                        else if(key==2)remote.getPlayerApi().skipNext();
+                        else if(musicState.contains("\"paused\":true"))remote.getPlayerApi().resume();
+                        else remote.getPlayerApi().pause();
+                        return;
+                    }
+                    android.media.AudioManager audio=getSystemService(android.media.AudioManager.class);
+                    int code=new int[]{android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS,android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,android.view.KeyEvent.KEYCODE_MEDIA_NEXT}[key];
+                    long now=android.os.SystemClock.uptimeMillis();
+                    for(int action:new int[]{0,1})audio.dispatchMediaKeyEvent(new android.view.KeyEvent(now,now,action,code,0));
+                }catch(RuntimeException e){Toast.makeText(MainActivity.this,"Starte zuerst Musik in Spotify.",Toast.LENGTH_SHORT).show();}
+            });
+        }
+    }
     private long until;
     private void countdown(long end, boolean ask) {
         until = end;
+        getPreferences(0).edit().putLong("restEnd",end).apply();
         NotificationManager manager = getSystemService(NotificationManager.class);
         long remaining = end - System.currentTimeMillis();
         if (remaining <= 0 || remaining > 3600000) { manager.cancel(81); return; }
@@ -162,7 +253,7 @@ public class MainActivity extends Activity {
         }
         Bundle extras = new Bundle();
         extras.putBoolean("android.requestPromotedOngoing", true);
-        PendingIntent open = PendingIntent.getActivity(this,81,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open = PendingIntent.getActivity(this,81,new Intent(this,MainActivity.class).setAction(REST_ACTION),PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this,"rest").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("Satzpause").setContentIntent(open).setOngoing(true)
             .setContentText("Satzpause läuft").setColor(0xff29dfcf).setCategory("stopwatch").setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -305,7 +396,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         worker.shutdownNow();
-        web.removeJavascriptInterface("NativeUpdate");
+        web.removeJavascriptInterface("Player27");if(largeRest!=null)largeRest.dismiss();web.removeJavascriptInterface("NativeUpdate");
         web.destroy();
         super.onDestroy();
     }

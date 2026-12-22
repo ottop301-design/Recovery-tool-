@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ['android-version.txt', '.github/workflows/signed.yml', 'tools/verify.py']
 env:
-  RT_BUILD: '204'
+  RT_BUILD: '206'
 permissions:
   contents: read
 jobs:
@@ -30,6 +30,9 @@ jobs:
           mkdir -p android/app/src/main/assets android/app/src/main/res/drawable-nodpi
           cp index.html version.json android/app/src/main/assets/
           cp icon-512.png android/app/src/main/res/drawable-nodpi/app_icon.png
+          mkdir -p android/app/libs
+          curl --retry 3 -fsSL https://github.com/spotify/android-sdk/releases/download/v0.8.0-appremote_v2.1.0-auth/spotify-app-remote-release-0.8.0.aar -o android/app/libs/spotify-app-remote.aar
+          sha256sum android/app/libs/spotify-app-remote.aar
           cd android
           test "$RT_BUILD" = "$(cat ../android-version.txt)"
           RT_CODE=$((RT_BUILD-1)) gradle assembleRelease
@@ -112,4 +115,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "stable-$RT_BUILD" Recovery-Tool.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Recovery Tool · Android $RT_BUILD" --notes "Signierte Android-Version mit lautlosem Satzpausentimer ohne Zugriff auf fremde Benachrichtigungen. Bei der ersten Einrichtung die bisherige Sicherung importieren."
+          gh release create "stable-$RT_BUILD" Recovery-Tool.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Recovery Tool · Android $RT_BUILD" --notes "Signierte Android-Version mit großer Timeransicht und Medientasten ohne Zugriff auf fremde Benachrichtigungen. Bei der ersten Einrichtung die bisherige Sicherung importieren."

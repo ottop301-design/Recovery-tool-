@@ -6,8 +6,13 @@ android {
         applicationId 'de.recoverytool.app.stable'
         minSdk 26
         targetSdk 34
-        versionCode = (System.getenv('RT_CODE') ?: '204').toInteger()
-        versionName '2.6.2'
+        versionCode = (System.getenv('RT_CODE') ?: '206').toInteger()
+        versionName '2.6.3'
     }
 }
 
+
+dependencies {
+    implementation files('libs/spotify-app-remote.aar')
+    implementation 'com.google.code.gson:gson:2.11.0'
+}
