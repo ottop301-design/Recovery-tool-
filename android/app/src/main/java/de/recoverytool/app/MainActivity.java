@@ -1,6 +1,6 @@
 package de.recoverytool.app;
 
-import android.app.Activity;
+import android.app.*;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -140,7 +140,39 @@ public class MainActivity extends Activity {
                     "window.nativeUpdateStatus && window.nativeUpdateStatus(" + JSONObject.quote(msg) + "," + ready + ")", null);
         });
     }
+    private long until;
+    private void countdown(long end, boolean ask) {
+        until = end;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        long remaining = end - System.currentTimeMillis();
+        if (remaining <= 0 || remaining > 3600000) { manager.cancel(81); return; }
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) {
+            if (ask) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 81);
+            return;
+        }
+        NotificationChannel channel = new NotificationChannel("rest", "Satzpause", NotificationManager.IMPORTANCE_LOW);
+        channel.setSound(null,null);
+        channel.enableVibration(false);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        manager.createNotificationChannel(channel);
+        Bundle extras = new Bundle();
+        extras.putBoolean("android.requestPromotedOngoing", true);
+        PendingIntent open = PendingIntent.getActivity(this,81,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this,"rest").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Satzpause").setContentIntent(open).setOngoing(true)
+            .setCategory("stopwatch").setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setWhen(end).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+            .setOnlyAlertOnce(true).setTimeoutAfter(remaining).addExtras(extras).build();
+        manager.notify(81,n);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code==81) countdown(until,false);
+    }
     private class UpdateBridge {
+        @JavascriptInterface public void timer(long end){
+            runOnUiThread(() -> countdown(end,true));
+        }
         @JavascriptInterface public void check() {
             worker.execute(() -> {
                 try {

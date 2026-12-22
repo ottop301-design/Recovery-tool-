@@ -3,10 +3,10 @@ android {
     namespace 'de.recoverytool.app'
     compileSdk 35
     defaultConfig {
-        applicationId 'de.recoverytool.app'
+        applicationId 'de.recoverytool.app.live'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '2.0-test'
+        versionCode 2
+        versionName '2.2.1'
     }
 }
