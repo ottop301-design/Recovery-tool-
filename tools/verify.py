@@ -2,8 +2,14 @@ import re, subprocess as sp, time, xml.etree.ElementTree as ET
 def adb(*args):
  return sp.check_output(['adb',*map(str,args)],timeout=70).decode().strip()
 def screen():
- adb('shell','uiautomator','dump','/sdcard/app.xml')
- return ET.fromstring(adb('exec-out','cat','/sdcard/app.xml'))
+ for attempt in range(5):
+  adb('shell','rm','-f','/sdcard/app.xml')
+  try:
+   adb('shell','uiautomator','dump','/sdcard/app.xml')
+   return ET.fromstring(adb('exec-out','cat','/sdcard/app.xml'))
+  except (ET.ParseError,sp.CalledProcessError):
+   time.sleep(2)
+ raise AssertionError('No valid UI dump')
 def find(word):
  for i in range(5):
   tree=screen()
@@ -19,11 +25,16 @@ def find(word):
 pkg='de.recoverytool.app.stable'
 def launch():
  adb('shell','am','start','-W','-n',pkg+'/de.recoverytool.app.MainActivity')
- time.sleep(3)
+ time.sleep(6)
 print(adb('install','before.apk'))
 launch()
 adb('shell','input','tap',*find('Profil erstellen'))
 time.sleep(2)
+if 'Profil erstellen' in ET.tostring(screen(),encoding='unicode'):
+ adb('shell','input','swipe',830,1470,830,670,400)
+ time.sleep(1)
+ adb('shell','input','tap',*find('Profil erstellen'))
+ time.sleep(2)
 find('Moin')
 assert 'Profil erstellen' not in ET.tostring(screen(),encoding='unicode')
 print('PROFILE_CREATED_OK')
