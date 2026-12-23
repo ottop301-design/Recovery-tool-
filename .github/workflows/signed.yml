@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ['android-version.txt', '.github/workflows/signed.yml', 'tools/verify.py', 'smoke.py']
 env:
-  RT_BUILD: '212'
+  RT_BUILD: '214'
 permissions:
   contents: read
 jobs:
@@ -115,4 +115,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "stable-$RT_BUILD" Recovery-Tool.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Recovery Tool · Android $RT_BUILD" --notes "2.6.7 – Spotify-Player auf Heute und in der Navigation. Steuerung einmal erlauben, Playlists optional. Als Update installieren."
+          gh release create "stable-$RT_BUILD" Recovery-Tool.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Recovery Tool · Android $RT_BUILD" --notes "2.7.0 – Graues Design, Spotify-Bibliothek, Titellisten und Player. Als Update installieren."

@@ -6,8 +6,8 @@ android {
         applicationId 'de.recoverytool.app.stable'
         minSdk 26
         targetSdk 34
-        versionCode = (System.getenv('RT_CODE') ?: '212').toInteger()
-        versionName '2.6.7'
+        versionCode = (System.getenv('RT_CODE') ?: '214').toInteger()
+        versionName '2.7.0'
     }
 }
 

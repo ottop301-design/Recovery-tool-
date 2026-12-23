@@ -65,6 +65,15 @@ public class MainActivity extends Activity {
                 return !HOME.equals(r.getUrl().toString());
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest r) {
+                String link=r.getUrl().toString();
+                if(link.matches("https://i[.]scdn[.]co/image/[a-fA-F0-9]{32,80}")&&"GET".equals(r.getMethod())){
+                    HttpURLConnection image=null;
+                    try{
+                        image=login.request(link);
+                        if(image.getResponseCode()==200&&"image/jpeg".equalsIgnoreCase(image.getContentType()))
+                            return new WebResourceResponse("image/jpeg",null,new ByteArrayInputStream(read(image.getInputStream(),LIMIT)));
+                    }catch(Exception ignored){}finally{if(image!=null)image.disconnect();}
+                }
                 if (HOME.equals(r.getUrl().toString()) && "GET".equals(r.getMethod())) {
                     try {
                         return new WebResourceResponse("text/html", "UTF-8", 200, "OK",
@@ -189,7 +198,7 @@ public class MainActivity extends Activity {
             byte[] data=new byte[48];new java.security.SecureRandom().nextBytes(data);return encode(data);
         }
         void reset(){
-            epoch++;busy=false;working=false;lists="";notice="";blockedUntil=0;access="";expires=0;handler.removeCallbacks(next);
+            epoch++;busy=false;working=false;lists="";songs="";notice="";blockedUntil=0;access="";expires=0;handler.removeCallbacks(next);
             prefs().edit().clear().apply();
         }
         void open(String id,boolean includeLists){
@@ -300,9 +309,9 @@ public class MainActivity extends Activity {
             return c;
         }
         JSONObject json(HttpURLConnection c)throws Exception{
-            return new JSONObject(new String(read(c.getInputStream(),262144),StandardCharsets.UTF_8));
+            return new JSONObject(new String(read(c.getInputStream(),1048576),StandardCharsets.UTF_8));
         }
-                volatile String lists="",notice="";
+                volatile String lists="",songs="",notice="";
         volatile boolean working;
         long blockedUntil;
         boolean scope(String name){
@@ -310,7 +319,8 @@ public class MainActivity extends Activity {
         }
         void action(String op,int value,String playlist){
             if(!foreground||working)return;
-            boolean browsing="lists".equals(op);
+            boolean tracks="songs".equals(op),browsing="lists".equals(op)||tracks;
+            if(tracks)songs="";
             if(!scope(browsing?"playlist-read-private":"user-modify-playback-state")){
                 notice="Bitte zuerst die Spotify-Freigabe erweitern.";return;
             }
@@ -323,9 +333,13 @@ public class MainActivity extends Activity {
                 case "lists":
                     if(value<0||value>100000)return;
                     path="me/playlists?limit=20&offset="+value;method="GET";break;
-                case "playlist":
+                case "songs":
+                    if(value<0||value>100000||playlist==null||!playlist.matches("[A-Za-z0-9]{22}"))return;
+                    path="playlists/"+playlist+"/items?limit=20&offset="+value;method="GET";break;
+                case "shuffle":path="me/player/shuffle?state="+(value==1);break;
+                case "ordered":case "random":case "song":case "playlist":
                     if(playlist==null||!playlist.matches("[A-Za-z0-9]{22}"))return;
-                    path="me/player/play";payload="{\"context_uri\":\"spotify:playlist:"+playlist+"\"}";break;
+                    path="me/player/play";payload="{\"context_uri\":\"spotify:playlist:"+playlist+"\""+(op.equals("song")?",\"offset\":{\"position\":"+Math.max(0,value)+"}":"")+"}";break;
                 case "seek":path="me/player/seek?position_ms="+Math.max(0,value);break;
                 case "next":case "previous":method="POST";path="me/player/"+op;break;
                 case "play":case "pause":path="me/player/"+op;break;
@@ -336,6 +350,15 @@ public class MainActivity extends Activity {
             io.execute(()->{
                 HttpURLConnection c=null;
                 try{
+                    if(op.equals("random")||op.equals("ordered")){
+                        c=request("https://api.spotify.com/v1/me/player/shuffle?state="+op.equals("random"));
+                        c.setRequestMethod("PUT");c.setRequestProperty("Authorization","Bearer "+token);
+                        int response=c.getResponseCode();
+                        if(response<200||response>=300){
+                            handler.post(()->{if(task==epoch){working=false;notice="Reihenfolge nicht verfügbar ("+response+"). Spotify öffnen und Wiedergabe starten.";}});return;
+                        }
+                        c.disconnect();
+                    }
                     c=request("https://api.spotify.com/v1/"+path);
                     c.setRequestMethod(verb);
                     c.setRequestProperty("Authorization","Bearer "+token);
@@ -352,19 +375,30 @@ public class MainActivity extends Activity {
                         org.json.JSONArray items=data.getJSONArray("items"),rows=new org.json.JSONArray();
                         for(int i=0;i<items.length();i++){
                             JSONObject p=items.optJSONObject(i);
-                            if(p!=null&&p.optString("id").matches("[A-Za-z0-9]{22}"))
+                            if(tracks&&p!=null){
+                                JSONObject t=p.optJSONObject("item");
+                                if(t==null)t=p.optJSONObject("track");
+                                if(t!=null&&!t.optBoolean("is_local")&&t.optBoolean("is_playable",true)){
+                                    org.json.JSONArray artists=t.optJSONArray("artists");
+                                    JSONObject artist=artists==null?null:artists.optJSONObject(0);
+                                    rows.put(new JSONObject().put("name",t.optString("name")).put("pos",value+i)
+                                        .put("artist",artist==null?"":artist.optString("name")).put("duration",t.optInt("duration_ms"))
+                                        .put("id",t.optString("id")));
+                                }
+                            }else if(p!=null&&p.optString("id").matches("[A-Za-z0-9]{22}"))
                                 rows.put(new JSONObject().put("id",p.getString("id")).put("name",p.optString("name","Playlist")));
                         }
-                        page.put("rows",rows).put("offset",value).put("more",!data.isNull("next"));
+                        page.put("context",tracks?playlist:"").put("rows",rows).put("offset",value).put("more",!data.isNull("next"));
                     }
                     handler.post(()->{
                         if(epoch!=task)return;
                         working=false;
                         if(status>=200&&status<300){
                             notice="";
-                            if(browsing)lists=page.toString();
+                            if(tracks)songs=page.toString();else if(browsing)lists=page.toString();
                             else schedule(550);
                         }else if(status==401){expires=0;notice="Anmeldung wird erneuert. Gleich erneut tippen.";schedule(0);}
+                        else if(tracks&&(status==404||status==403))notice="Spotify gibt diese Titelliste nicht frei. Öffne sie direkt in Spotify.";
                         else if(status==403)notice="Spotify erlaubt das gerade nicht. Premium und Freigabe prüfen.";
                         else if(status==404)notice="Kein aktives Gerät. Spotify öffnen, Musik starten und zurückkehren.";
                         else if(status==429){blockedUntil=System.currentTimeMillis()+retry;notice="Spotify bittet um eine Pause.";}
@@ -399,7 +433,10 @@ void poll(){
                         if(item!=null){
                             org.json.JSONArray artists=item.optJSONArray("artists");
                             JSONObject artist=artists==null?null:artists.optJSONObject(0);
-                            result.put("title",item.optString("name","Spotify")).put("artist",artist==null?"":artist.optString("name"))
+                            JSONObject album=item.optJSONObject("album");
+                                org.json.JSONArray covers=album==null?null:album.optJSONArray("images");
+                                if(covers!=null&&covers.optJSONObject(0)!=null)result.put("cover",covers.optJSONObject(0).optString("url"));
+                                result.put("id",item.optString("id")).put("title",item.optString("name","Spotify")).put("artist",artist==null?"":artist.optString("name"))
                                 .put("paused",!data.optBoolean("is_playing"))
                                 .put("duration",item.optInt("duration_ms")).put("progress",data.optInt("progress_ms"))
                                 .put("sample",System.currentTimeMillis());
@@ -491,6 +528,11 @@ void poll(){
         super.onStop();
     }
     private class Player {
+        @JavascriptInterface public String songs(){return login.songs;}
+        @JavascriptInterface public int volume(){
+            android.media.AudioManager audio=getSystemService(android.media.AudioManager.class);
+            return Math.round(100f*audio.getStreamVolume(3)/Math.max(1,audio.getStreamMaxVolume(3)));
+        }
         @JavascriptInterface public String features(){
             return (login.scope("user-modify-playback-state")?"C":"")+(login.scope("playlist-read-private")?"L":"");
         }
@@ -499,7 +541,15 @@ void poll(){
         @JavascriptInterface public void spotify(String op,int value,String list){
             runOnUiThread(()->{
                 if(!foreground||!hasWindowFocus()||!HOME.equals(web.getUrl())||op==null)return;
-                if(op.equals("launch")){
+                if(op.equals("volume")){
+                    try{
+                        android.media.AudioManager a=getSystemService(android.media.AudioManager.class);
+                        a.adjustStreamVolume(3,value<0?-1:1,0);
+                    }catch(RuntimeException e){login.notice="Lautstärke am Gerät ändern.";}
+                }else if((op.equals("trackLink")||op.equals("listLink"))&&list!=null&&list.matches("[A-Za-z0-9]{22}")){
+                    try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://open.spotify.com/"+(op.equals("listLink")?"playlist/":"track/")+list)));}
+                    catch(Exception e){login.notice="Spotify konnte nicht geöffnet werden.";}
+                }else if(op.equals("launch")){
                     try{
                         Intent i=getPackageManager().getLaunchIntentForPackage("com.spotify.music");
                         if(i==null)throw new IllegalStateException();
