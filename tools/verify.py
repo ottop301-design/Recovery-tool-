@@ -11,11 +11,13 @@ def screen():
    time.sleep(2)
  raise AssertionError('No valid UI dump')
 def find(word):
- for i in range(5):
+ for i in range(10):
   tree=screen()
   for node in tree.iter():
    if word.lower() in (node.get('text','')+node.get('content-desc','')).lower():
     x,y,a,b=map(int,re.findall('[0-9]+',node.get('bounds')))
+    if word in ('Spotify verbinden','Timer testen','Alternativ über Spotify-App','Client ID') and (y+b)//2>1800:
+     break
     if b>y and a>x:return (x+a)//2,(y+b)//2
   start,end=(630,1350) if word in ('Einstellungen','Moin') else (1050,630)
   adb('shell','input','swipe',450,start,450,end,400)
