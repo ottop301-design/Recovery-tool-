@@ -11,10 +11,10 @@ def find(word):
    if word.lower() in (node.get('text','')+node.get('content-desc','')).lower():
     x,y,a,b=map(int,re.findall('[0-9]+',node.get('bounds')))
     if b>y and a>x:return (x+a)//2,(y+b)//2
-  start,end=(630,1350) if word=='Einstellungen' else (1050,630)
+  start,end=(630,1350) if word in ('Einstellungen','Moin') else (1050,630)
   adb('shell','input','swipe',450,start,450,end,400)
   time.sleep(1)
- print([(n.get('text','')[:50],n.get('content-desc','')[:50]) for n in tree.iter()])
+ print([(n.get('bounds'),n.get('text','')[:50],n.get('content-desc','')[:50]) for n in tree.iter()])
  raise AssertionError(word)
 pkg='de.recoverytool.app.stable'
 def launch():
@@ -24,11 +24,13 @@ print(adb('install','before.apk'))
 launch()
 adb('shell','input','tap',*find('Profil erstellen'))
 time.sleep(2)
-find('Heute')
+find('Moin')
+assert 'Profil erstellen' not in ET.tostring(screen(),encoding='unicode')
+print('PROFILE_CREATED_OK')
 adb('shell','am','force-stop',pkg)
 print(adb('install','-r','Recovery-Tool.apk'))
 launch()
-find('Heute')
+find('Moin')
 assert 'Profil erstellen' not in ET.tostring(screen(),encoding='unicode')
 print('ANDROID_UPDATE_OK')
 adb('shell','pm','grant',pkg,'android.permission.POST_NOTIFICATIONS')

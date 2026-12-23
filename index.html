@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de" data-version="16">
+<html lang="de" data-version="17">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101010"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.scdn.co; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
@@ -116,6 +116,14 @@ body[data-view=music] .ticker,body.hasMusic27 .ticker{display:none}
 body[data-view]:not(.hasMusic27) main{padding-bottom:calc(146px + var(--safe-bottom))}
 #music .musicRow{color:#eee}#today .intro{overflow-wrap:anywhere}
 #dialog:has(#isolated25){margin:auto auto 0;border-radius:28px 28px 0 0}
+</style><style>
+#onboarding{padding:14px 18px 34px}
+#onboarding .onboard-inner{padding:0;background:none;border:0}
+#onboarding .onboard-logo{display:none}
+#onboarding h1{font-size:26px;margin:6px 0}
+#onboarding h1 br{display:none}
+#onboarding #catalogList{max-height:18dvh}
+#onboardForm .primary{position:sticky;bottom:2px;box-shadow:0 6px 20px #0009;z-index:3}
 </style></head>
 <body>
 <main><header><button class="iconbtn" hidden id="backStep" aria-label="Zurück" onclick="stepBack()">←</button><div><div class="brand">RECOVERY <em>TOOL</em></div><div class="version">V2.7.0</div></div><button class="mini" id="resume" hidden onclick="go('live')"></button><button class="iconbtn" aria-label="Einstellungen"  onclick="go('settings')">⚙</button></header>
@@ -213,7 +221,7 @@ function sportPicker(container,chosen=new Set(),excludeExisting=false){
 }
 function applySports(chosen){chosen.forEach(n=>addSport(n,sportList.find(s=>s.name===n)?.category));let own=$('customSport')?.value.trim();if(own)addSport(own)}
 function addSportsDialog(){dialog('Sportarten auswählen','<div id="picker"></div>',()=>{applySports(picked);save();toast('Sportarten gespeichert')},'Hinzufügen');const picked=sportPicker('picker',new Set(),true)}
-function onboarding(){const el=$('onboarding');el.hidden=false;el.innerHTML='<div class="onboard-inner"><div class="onboard-logo">RT.</div><div class="label">Recovery Tool · Einrichtung</div><h1>Dein Sport.<br>Dein Fortschritt.</h1><p>Plane deine Einheiten, dokumentiere Training und Schlaf und beobachte deine Erholung. Du startest mit deinem eigenen Profil – ohne fremde Trainingspläne.</p><form id="onboardForm">'+field('Dein Name (optional)','name','text','','maxlength="40"')+'<div id="onboardPicker"></div><button class="btn primary full">Profil erstellen</button></form><label class="field">Oder Sicherung importieren<input type="file" id="restore26" accept="application/json,.json"></label><p class="notice">Der Trainingsindex ist eine experimentelle Schätzung. Keine medizinischen Messwerte.</p><p class="quote">TRAIN HARD.<br>RECOVER SMART.<br>STAY HARD.</p></div>';$('restore26').onchange=importData;const picked=sportPicker('onboardPicker');$('onboardForm').addEventListener('submit',e=>{e.preventDefault();applySports(picked);state.profile={name:new FormData(e.target).get('name').trim()};save();el.hidden=true;go('today')})}
+function onboarding(){const el=$('onboarding');el.hidden=false;el.innerHTML='<div class="onboard-inner"><div class="onboard-logo">RT.</div><div class="label">Recovery Tool · Einrichtung</div><h1>Dein Sport. Dein Fortschritt.</h1><p>Wähle deine Sportarten. Du kannst sie später ändern.</p><form id="onboardForm">'+field('Dein Name (optional)','name','text','','maxlength="40"')+'<div id="onboardPicker"></div><button class="btn primary full">Profil erstellen</button></form><label class="field">Oder Sicherung importieren<input type="file" id="restore26" accept="application/json,.json"></label><p class="notice">Der Trainingsindex ist eine experimentelle Schätzung. Keine medizinischen Messwerte.</p><p class="quote">TRAIN HARD.<br>RECOVER SMART.<br>STAY HARD.</p></div>';$('restore26').onchange=importData;const picked=sportPicker('onboardPicker');$('onboardForm').addEventListener('submit',e=>{e.preventDefault();applySports(picked);state.profile={name:new FormData(e.target).get('name').trim()};save();el.hidden=true;go('today')})}
 const dotPatterns=['01110100011001110101110011000101110','00100011000010000100001000010001110','01110100010000100010001000100011111','11110000010000101110000010000111110','00010001100101010010111110001000010','11111100001000011110000010000111110','01110100001000011110100011000101110','11111000010001000100010000100001000','01110100011000101110100011000101110','01110100011000101111000010000101110'];
 function digits(v){return (v===null?'--':String(v)).split('').map(n=>'<span class="digit">'+(dotPatterns[n]||'00000000000000011111000000000000000').split('').map(x=>'<i class="'+(x==='1'?'lit':'')+'"></i>').join('')+'</span>').join('')+'<span class="digit-pct">%</span>'}
 const tone=n=>n===null?'var(--cyan)':n<=30?'var(--red)':n<=70?'var(--orange)':'var(--green)';
